@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>هجولة الملوك 3D — أونلاين</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif; }
+    body { background: #0b0f17; color: #f3f4f6; overflow: hidden; user-select: none; }
+    #gameCanvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+
+    #hud {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+      display: flex; flex-direction: column; justify-content: space-between; padding: 16px;
+    }
+    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+    .panel {
+      background: rgba(13, 18, 28, 0.78); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 14px;
+      padding: 12px 16px; pointer-events: auto;
+    }
+    .status-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #ef4444; }
+    .dot.connecting { background: #f59e0b; }
+    .dot.connected { background: #10b981; }
+    .btn {
+      background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 10px; padding: 7px 12px; font-size: 13px; cursor: pointer;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn:hover { background: #374151; }
+    .btn:active { transform: scale(0.97); }
+    .btn.primary { background: #2563eb; border-color: #3b82f6; }
+    .btn.primary:hover { background: #1d4ed8; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+    #leaderboard { min-width: 210px; font-size: 13px; }
+    #leaderboard h3 { font-size: 14px; margin-bottom: 8px; color: #93c5fd; }
+    .lb-item { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,0.08); }
+    .lb-item:last-child { border-bottom: none; }
+
+    .bottom-bar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+    .speed-box { text-align: right; }
+    .speed-num { font-size: 34px; font-weight: 800; color: #38bdf8; line-height: 1; }
+    .drift-num { font-size: 15px; color: #fbbf24; margin-top: 4px; font-weight: 700; }
+    .controls-hint { font-size: 12px; color: #d1d5db; line-height: 1.6; max-width: 380px; }
+
+    #onlineModal {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.65); z-index: 25;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    #onlineModal.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 440px; background: #111827;
+      border: 1px solid rgba(255,255,255,0.16); border-radius: 18px; padding: 20px;
+    }
+    .modal-card h2 { font-size: 18px; margin-bottom: 14px; }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; color: #9ca3af; margin-bottom: 4px; }
+    .field input, .field select {
+      width: 100%; padding: 9px 12px; border-radius: 10px;
+      background: #1f2937; color: #fff; border: 1px solid rgba(255,255,255,0.15); font-size: 14px;
+    }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; flex-wrap: wrap; }
+    .toast {
+      position: fixed; bottom: 86px; left: 50%; transform: translateX(-50%);
+      background: rgba(17, 24, 39, 0.92); border: 1px solid rgba(255,255,255,0.18);
+      color: #f9fafb; padding: 8px 16px; border-radius: 999px; font-size: 13px;
+      z-index: 30; opacity: 0; transition: opacity 0.2s; pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <div id="hud">
+    <div class="top-bar">
+      <div class="panel">
+        <div class="status-row">
+          <span id="statusDot" class="dot"></span>
+          <span id="statusText">غير متصل — wss://boild-1.onrender.com</span>
+          <span id="roomBadge" style="color:#93c5fd; margin-right:6px;"></span>
+        </div>
+        <div style="font-size:12px; color:#9ca3af;">اللاعبون المتصلون: <strong id="playerCount">1</strong></div>
+        <div class="btn-row">
+          <button id="openOnlineBtn" class="btn primary">إعدادات الأونلاين</button>
+          <button id="toggleFootBtn" class="btn">نزول / ركوب (G)</button>
+          <button id="switchMapBtn" class="btn">تبديل الخريطة</button>
+          <button id="switchCarBtn" class="btn">تبديل الموتر</button>
+          <button id="toggleNpcsBtn" class="btn">شخصيات/مواتر NPC</button>
+        </div>
+      </div>
+
+      <div id="leaderboard" class="panel">
+        <h3>لوحة المتصدرين (درفت)</h3>
+        <div id="lbList"></div>
+      </div>
+    </div>
+
+    <div class="bottom-bar">
+      <div class="panel controls-hint">
+        <strong>التحكم:</strong> W/A/S/D أو الأسهم للقيادة/المشي · Space للهاند بريك · G للنزول أو الركوب · اسحب بالماوس لتدوير الكاميرا · R لإعادة تمركز الموتر.
+      </div>
+      <div class="panel speed-box">
+        <div><span id="speedValue" class="speed-num">0</span> <span style="font-size:13px;color:#9ca3af;">كم/س</span></div>
+        <div class="drift-num">نقاط الدرفت: <span id="driftScore">0</span></div>
+        <div style="font-size:11px;color:#9ca3af;margin-top:2px;">الخريطة: <span id="mapName">شوارع المدينة</span> | الموتر: <span id="carName">كامري SE</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="onlineModal">
+    <div class="modal-card">
+      <h2>إعدادات الأونلاين والغرف</h2>
+      <div class="field">
+        <label>اسم السائق</label>
+        <input id="driverNameInput" type="text" maxlength="18" value="سائق_هجولة" />
+      </div>
+      <div class="field">
+        <label>كود الغرفة (اتركه أو اكتب PUBLIC للدخول العام)</label>
+        <input id="roomCodeInput" type="text" maxlength="16" value="PUBLIC" />
+      </div>
+      <div class="field">
+        <label>رابط سيرفر WebSocket</label>
+        <input id="wsUrlInput" type="text" value="wss://boild-1.onrender.com" />
+      </div>
+      <div class="modal-actions">
+        <button id="createRoomBtn" class="btn">إنشاء غرفة جديدة</button>
+        <button id="connectBtn" class="btn primary">اتصال / دخول الغرفة</button>
+        <button id="disconnectBtn" class="btn">قطع الاتصال</button>
+        <button id="closeModalBtn" class="btn">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.164.1/build/three.module.js';
+
+    const DEFAULT_WS_URL = 'wss://boild-1.onrender.com';
+
+    const CARS = [
+      { id: 'camry', name: 'كامري SE', color: 0xe5e7eb, width: 2.0, length: 4.5, height: 1.4, maxSpeed: 56, accel: 34, driftGrip: 0.94 },
+      { id: 'accord', name: 'أكورد سبورت', color: 0x1d4ed8, width: 2.05, length: 4.55, height: 1.38, maxSpeed: 60, accel: 36, driftGrip: 0.93 },
+      { id: 'datsun', name: 'ددسن غمارة', color: 0xd97706, width: 1.95, length: 4.4, height: 1.55, maxSpeed: 48, accel: 30, driftGrip: 0.91 },
+      { id: 'shas', name: 'شاص ربع', color: 0xd6d3d1, width: 2.1, length: 4.35, height: 1.82, maxSpeed: 50, accel: 32, driftGrip: 0.90 },
+      { id: 'gt', name: 'سبورت GT', color: 0xdc2626, width: 2.08, length: 4.45, height: 1.26, maxSpeed: 70, accel: 44, driftGrip: 0.95 }
+    ];
+
+    const MAPS = [
+      { id: 'city', name: 'شوارع المدينة', ground: 0x161b26, road: 0x262d3d, fog: 0x0d121c, night: true },
+      { id: 'desert', name: 'بر وساحات تفحيط', ground: 0x9a7b4f, road: 0x3f3a32, fog: 0x2a241b, night: false },
+      { id: 'highway', name: 'خط سريع', ground: 0x1f2937, road: 0x111827, fog: 0x0f172a, night: true }
+    ];
+
+    const canvas = document.getElementById('gameCanvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 450);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.3);
+    dirLight.position.set(45, 70, 35);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const smokeGroup = new THREE.Group();
+    scene.add(smokeGroup);
+
+    let currentMapIndex = 0;
+    let currentCarIndex = 0;
+
+    function buildMap(mapIdx) {
+      while (worldGroup.children.length > 0) {
+        worldGroup.remove(worldGroup.children[0]);
+      }
+      const m = MAPS[mapIdx];
+      scene.background = new THREE.Color(m.fog);
+      scene.fog = new THREE.FogExp2(m.fog, 0.0045);
+      hemiLight.intensity = m.night ? 0.55 : 1.15;
+      dirLight.intensity = m.night ? 0.75 : 1.5;
+
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(500, 500),
+        new THREE.MeshStandardMaterial({ color: m.ground, roughness: 0.92 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      worldGroup.add(ground);
+
+      const mainRoad = new THREE.Mesh(
+        new THREE.BoxGeometry(28, 0.08, 420),
+        new THREE.MeshStandardMaterial({ color: m.road, roughness: 0.85 })
+      );
+      mainRoad.position.y = 0.04;
+      mainRoad.receiveShadow = true;
+      worldGroup.add(mainRoad);
+
+      const crossRoad = new THREE.Mesh(
+        new THREE.BoxGeometry(420, 0.08, 28),
+        new THREE.MeshStandardMaterial({ color: m.road, roughness: 0.85 })
+      );
+      crossRoad.position.y = 0.04;
+      crossRoad.receiveShadow = true;
+      worldGroup.add(crossRoad);
+
+      const arena = new THREE.Mesh(
+        new THREE.RingGeometry(24, 56, 48),
+        new THREE.MeshStandardMaterial({ color: m.road, side: THREE.DoubleSide, roughness: 0.85 })
+      );
+      arena.rotation.x = -Math.PI / 2;
+      arena.position.set(65, 0.05, -65);
+      worldGroup.add(arena);
+
+      const propGeo = new THREE.BoxGeometry(6, 14, 6);
+      const propMat = new THREE.MeshStandardMaterial({ color: m.night ? 0x1e293b : 0x78716c });
+      const coords = [
+        [-28, -40], [28, -40], [-28, 40], [28, 40],
+        [-55, -28], [55, 28], [-70, 75], [115, -110]
+      ];
+      for (const [x, z] of coords) {
+        const b = new THREE.Mesh(propGeo, propMat);
+        b.position.set(x, 7, z);
+        b.castShadow = true;
+        b.receiveShadow = true;
+        worldGroup.add(b);
+      }
+
+      document.getElementById('mapName').textContent = m.name;
+    }
+
+    function createHumanCharacter(shirtColor = 0x111827, skinColor = 0xd69e76) {
+      const root = new THREE.Group();
+
+      const torso = new THREE.Mesh(
+        new THREE.BoxGeometry(0.52, 0.72, 0.28),
+        new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.75 })
+      );
+      torso.position.y = 1.12;
+      torso.castShadow = true;
+      root.add(torso);
+
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.34, 0.32),
+        new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65 })
+      );
+      head.position.y = 1.66;
+      head.castShadow = true;
+      root.add(head);
+
+      const hair = new THREE.Mesh(
+        new THREE.BoxGeometry(0.34, 0.14, 0.34),
+        new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 })
+      );
+      hair.position.set(0, 1.84, -0.01);
+      root.add(hair);
+
+      const makeLimb = (w, h, d, color) => {
+        const pivot = new THREE.Group();
+        const mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshStandardMaterial({ color, roughness: 0.8 })
+        );
+        mesh.position.y = -h / 2;
+        mesh.castShadow = true;
+        pivot.add(mesh);
+        return pivot;
+      };
+
+      const leftArm = makeLimb(0.15, 0.62, 0.15, shirtColor);
+      leftArm.position.set(-0.35, 1.42, 0);
+      root.add(leftArm);
+
+      const rightArm = makeLimb(0.15, 0.62, 0.15, shirtColor);
+      rightArm.position.set(0.35, 1.42, 0);
+      root.add(rightArm);
+
+      const leftLeg = makeLimb(0.18, 0.76, 0.18, 0x1f2937);
+      leftLeg.position.set(-0.14, 0.76, 0);
+      root.add(leftLeg);
+
+      const rightLeg = makeLimb(0.18, 0.76, 0.18, 0x1f2937);
+      rightLeg.position.set(0.14, 0.76, 0);
+      root.add(rightLeg);
+
+      return { root, leftArm, rightArm, leftLeg, rightLeg, walkPhase: 0 };
+    }
+
+    function animateCharacter(charRig, speed, dt) {
+      if (speed > 0.25) {
+        charRig.walkPhase += dt * Math.min(16, speed * 2.1);
+        const swing = Math.sin(charRig.walkPhase) * 0.75;
+        charRig.leftLeg.rotation.x = swing;
+        charRig.rightLeg.rotation.x = -swing;
+        charRig.leftArm.rotation.x = -swing * 0.75;
+        charRig.rightArm.rotation.x = swing * 0.75;
+      } else {
+        charRig.leftLeg.rotation.x *= 0.82;
+        charRig.rightLeg.rotation.x *= 0.82;
+        charRig.leftArm.rotation.x *= 0.82;
+        charRig.rightArm.rotation.x *= 0.82;
+      }
+    }
+
+    function createCarEntity(carSpec, shirtColor = 0x111827) {
+      const root = new THREE.Group();
+
+      const bodyGroup = new THREE.Group();
+      const chassis = new THREE.Mesh(
+        new THREE.BoxGeometry(carSpec.width, carSpec.height * 0.52, carSpec.length),
+        new THREE.MeshStandardMaterial({ color: carSpec.color, metalness: 0.35, roughness: 0.35 })
+      );
+      chassis.position.y = carSpec.height * 0.45;
+      chassis.castShadow = true;
+      bodyGroup.add(chassis);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(carSpec.width * 0.82, carSpec.height * 0.42, carSpec.length * 0.48),
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.2, roughness: 0.2 })
+      );
+      cabin.position.set(0, carSpec.height * 0.88, -carSpec.length * 0.05);
+      cabin.castShadow = true;
+      bodyGroup.add(cabin);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 16);
+      wheelGeo.rotateZ(Math.PI / 2);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+      const wx = carSpec.width * 0.52;
+      const wz = carSpec.length * 0.33;
+      const wheels = [];
+      for (const [x, z] of [[-wx, wz], [wx, wz], [-wx, -wz], [wx, -wz]]) {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.position.set(x, 0.42, z);
+        w.castShadow = true;
+        bodyGroup.add(w);
+        wheels.push(w);
+      }
+
+      const driver = createHumanCharacter(shirtColor);
+      driver.root.scale.setScalar(0.78);
+      driver.root.position.set(0.28, carSpec.height * 0.35, 0.05);
+      bodyGroup.add(driver.root);
+
+      root.add(bodyGroup);
+      return { root, bodyGroup, wheels, driver, specId: carSpec.id };
+    }
+
+    buildMap(currentMapIndex);
+
+    const localState = {
+      id: 'local_' + Math.random().toString(36).slice(2, 8),
+      name: 'سائق_هجولة',
+      room: 'PUBLIC',
+      x: 0,
+      y: 0,
+      z: 18,
+      heading: 0,
+      vx: 0,
+      vz: 0,
+      speed: 0,
+      drifting: false,
+      driftScore: 0,
+      onFoot: false,
+      footX: 0,
+      footZ: 18,
+      footHeading: 0,
+      footSpeed: 0
+    };
+
+    let localCar = createCarEntity(CARS[currentCarIndex], 0x111827);
+    scene.add(localCar.root);
+
+    const localFootChar = createHumanCharacter(0x111827);
+    localFootChar.root.visible = false;
+    scene.add(localFootChar.root);
+
+    const remotePlayers = new Map();
+
+    function getOrCreateRemotePlayer(pData) {
+      let entry = remotePlayers.get(pData.id);
+      const spec = CARS.find(c => c.id === pData.carId) || CARS[0];
+      if (!entry) {
+        const car = createCarEntity(spec, 0x2563eb);
+        const footChar = createHumanCharacter(0x2563eb);
+        scene.add(car.root);
+        scene.add(footChar.root);
+        entry = {
+          car,
+          footChar,
+          target: { ...pData },
+          lastDriftScore: pData.driftScore || 0
+        };
+        remotePlayers.set(pData.id, entry);
+      } else if (entry.car.specId !== spec.id) {
+        scene.remove(entry.car.root);
+        const newCar = createCarEntity(spec, 0x2563eb);
+        scene.add(newCar.root);
+        entry.car = newCar;
+      }
+      entry.target = { ...pData };
+      return entry;
+    }
+
+    function removeRemotePlayer(id) {
+      const entry = remotePlayers.get(id);
+      if (!entry) return;
+      scene.remove(entry.car.root);
+      scene.remove(entry.footChar.root);
+      remotePlayers.delete(id);
+    }
+
+    function clearAllRemotePlayers() {
+      for (const id of Array.from(remotePlayers.keys())) {
+        removeRemotePlayer(id);
+      }
+    }
+
+    const smokes = [];
+    function spawnSmoke(x, z) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xe5e7eb, transparent: true, opacity: 0.45 })
+      );
+      mesh.position.set(x + (Math.random() - 0.5) * 0.9, 0.45, z + (Math.random() - 0.5) * 0.9);
+      smokeGroup.add(mesh);
+      smokes.push({ mesh, life: 1.0 });
+    }
+
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+      keys.add(e.code);
+      if (e.code === 'KeyG') toggleOnFoot();
+      if (e.code === 'KeyR') resetCar();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    let camYaw = 0;
+    let camPitch = 0.34;
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      camYaw -= dx * 0.0065;
+      camPitch = Math.max(0.1, Math.min(1.15, camPitch + dy * 0.005));
+    });
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function toggleOnFoot() {
+      if (!localState.onFoot) {
+        if (Math.hypot(localState.vx, localState.vz) > 4) {
+          showToast('هدّي السرعة أولاً قبل النزول من الموتر');
+          return;
+        }
+        localState.onFoot = true;
+        const sideX = Math.cos(localState.heading) * 2.1;
+        const sideZ = -Math.sin(localState.heading) * 2.1;
+        localState.footX = localState.x + sideX;
+        localState.footZ = localState.z + sideZ;
+        localState.footHeading = localState.heading;
+        localFootChar.root.visible = true;
+        showToast('نزلت خارج الموتر');
+      } else {
+        const dist = Math.hypot(localState.footX - localState.x, localState.footZ - localState.z);
+        if (dist > 6.5) {
+          showToast('اقترب من الموتر للركوب');
+          return;
+        }
+        localState.onFoot = false;
+        localFootChar.root.visible = false;
+        showToast('ركبت الموتر');
+      }
+      sendPlayerState(true);
+    }
+
+    function resetCar() {
+      localState.x = 0;
+      localState.z = 18;
+      localState.vx = 0;
+      localState.vz = 0;
+      localState.heading = 0;
+      if (localState.onFoot) {
+        localState.footX = localState.x + 2.1;
+        localState.footZ = localState.z;
+      }
+      showToast('تمت إعادة تمركز الموتر');
+    }
+
+    function switchMap() {
+      currentMapIndex = (currentMapIndex + 1) % MAPS.length;
+      buildMap(currentMapIndex);
+      showToast('الخريطة: ' + MAPS[currentMapIndex].name);
+    }
+
+    function switchCar() {
+      currentCarIndex = (currentCarIndex + 1) % CARS.length;
+      const pos = localCar.root.position.clone();
+      const rotY = localCar.root.rotation.y;
+      scene.remove(localCar.root);
+      localCar = createCarEntity(CARS[currentCarIndex], 0x111827);
+      localCar.root.position.copy(pos);
+      localCar.root.rotation.y = rotY;
+      scene.add(localCar.root);
+      document.getElementById('carName').textContent = CARS[currentCarIndex].name;
+      showToast('الموتر: ' + CARS[currentCarIndex].name);
+      sendPlayerState(true);
+    }
+
+    
+    // --- NPC Cars & Pedestrians (Human rigs, never bean shapes) ---
+    let npcsEnabled = true;
+    const npcCars = [];
+    const npcPedestrians = [];
+
+    const NPC_NAMES = ['أبو_سعود', 'راعي_الكامري', 'ولد_الرياض', 'مفحط_الليل', 'طلال_GT', 'بدر_الددسن'];
+    const NPC_SHIRT_COLORS = [0x0f766e, 0x7c2d12, 0x1e3a8a, 0x4c1d95, 0x3f6212, 0x831843];
+
+    function initNpcs() {
+      // Clear existing NPCs if re-initializing
+      for (const c of npcCars) scene.remove(c.rig.root);
+      for (const p of npcPedestrians) scene.remove(p.rig.root);
+      npcCars.length = 0;
+      npcPedestrians.length = 0;
+
+      // 5 AI drifter / cruising cars
+      const carConfigs = [
+        { carIdx: 0, x: -7, z: -35, axis: 'z', dir: 1, speed: 15, driftBias: 0.35 },
+        { carIdx: 1, x: 7, z: 45, axis: 'z', dir: -1, speed: 18, driftBias: 0.45 },
+        { carIdx: 2, x: -55, z: -7, axis: 'x', dir: 1, speed: 14, driftBias: 0.3 },
+        { carIdx: 3, x: 65, z: -65, axis: 'orbit', dir: 1, speed: 16, driftBias: 0.85, radius: 38, angle: 0.4 },
+        { carIdx: 4, x: 65, z: -65, axis: 'orbit', dir: -1, speed: 20, driftBias: 0.9, radius: 44, angle: 2.8 }
+      ];
+
+      carConfigs.forEach((cfg, idx) => {
+        const spec = CARS[cfg.carIdx % CARS.length];
+        const shirt = NPC_SHIRT_COLORS[idx % NPC_SHIRT_COLORS.length];
+        const rig = createCarEntity(spec, shirt);
+        rig.root.position.set(cfg.x, 0, cfg.z);
+        scene.add(rig.root);
+        npcCars.push({
+          ...cfg,
+          name: NPC_NAMES[idx % NPC_NAMES.length],
+          rig,
+          heading: 0,
+          orbitAngle: cfg.angle || 0,
+          driftTimer: 0
+        });
+      });
+
+      // 6 AI human pedestrians walking around streets and arena
+      const pedSpots = [
+        { x: -16, z: 12, minX: -18, maxX: -15, minZ: -35, maxZ: 45, axis: 'z' },
+        { x: 16, z: -18, minX: 15, maxX: 18, minZ: -45, maxZ: 35, axis: 'z' },
+        { x: -24, z: 16, minX: -65, maxX: 55, minZ: 15, maxZ: 18, axis: 'x' },
+        { x: 22, z: -16, minX: -55, maxX: 65, minZ: -18, maxZ: -15, axis: 'x' },
+        { x: 42, z: -48, minX: 35, maxX: 95, minZ: -95, maxZ: -35, axis: 'x' },
+        { x: 85, z: -82, minX: 35, maxX: 95, minZ: -95, maxZ: -35, axis: 'z' }
+      ];
+
+      pedSpots.forEach((spot, idx) => {
+        const shirt = NPC_SHIRT_COLORS[(idx + 2) % NPC_SHIRT_COLORS.length];
+        const rig = createHumanCharacter(shirt);
+        rig.root.position.set(spot.x, 0, spot.z);
+        scene.add(rig.root);
+        npcPedestrians.push({
+          ...spot,
+          dir: idx % 2 === 0 ? 1 : -1,
+          speed: 2.3 + (idx % 3) * 0.45,
+          heading: 0,
+          rig
+        });
+      });
+    }
+
+    function setNpcsVisible(visible) {
+      for (const c of npcCars) c.rig.root.visible = visible;
+      for (const p of npcPedestrians) p.rig.root.visible = visible;
+    }
+
+    function updateNpcs(dt) {
+      if (!npcsEnabled) return;
+
+      for (const c of npcCars) {
+        c.driftTimer += dt;
+        let isDrifting = false;
+
+        if (c.axis === 'orbit') {
+          c.orbitAngle += (c.speed / Math.max(12, c.radius)) * c.dir * dt;
+          const nx = c.x + Math.cos(c.orbitAngle) * c.radius;
+          const nz = c.z + Math.sin(c.orbitAngle) * c.radius;
+          const dx = nx - c.rig.root.position.x;
+          const dz = nz - c.rig.root.position.z;
+          c.heading = Math.atan2(dx, dz) + (c.dir > 0 ? 0.28 : -0.28);
+          c.rig.root.position.set(nx, 0, nz);
+          c.rig.root.rotation.y = c.heading;
+          isDrifting = Math.sin(c.driftTimer * 1.6) > (1 - c.driftBias);
+        } else if (c.axis === 'z') {
+          let nz = c.rig.root.position.z + c.dir * c.speed * dt;
+          if (nz > 165) c.dir = -1;
+          if (nz < -165) c.dir = 1;
+          const sway = Math.sin(c.driftTimer * 2.1) * 1.4;
+          const nx = c.x + sway;
+          c.heading = c.dir > 0 ? Math.cos(c.driftTimer * 2.1) * 0.35 : Math.PI + Math.cos(c.driftTimer * 2.1) * 0.35;
+          c.rig.root.position.set(nx, 0, nz);
+          c.rig.root.rotation.y = c.heading;
+          isDrifting = Math.abs(Math.cos(c.driftTimer * 2.1)) > 0.72 && Math.sin(c.driftTimer * 0.9) > 0.2;
+        } else {
+          let nx = c.rig.root.position.x + c.dir * c.speed * dt;
+          if (nx > 165) c.dir = -1;
+          if (nx < -165) c.dir = 1;
+          const sway = Math.sin(c.driftTimer * 2.1) * 1.4;
+          const nz = c.z + sway;
+          c.heading = c.dir > 0 ? Math.PI / 2 + Math.cos(c.driftTimer * 2.1) * 0.35 : -Math.PI / 2 + Math.cos(c.driftTimer * 2.1) * 0.35;
+          c.rig.root.position.set(nx, 0, nz);
+          c.rig.root.rotation.y = c.heading;
+          isDrifting = Math.abs(Math.cos(c.driftTimer * 2.1)) > 0.72 && Math.sin(c.driftTimer * 0.9) > 0.2;
+        }
+
+        for (const w of c.rig.wheels) {
+          w.rotation.x += c.speed * dt * 2.2;
+        }
+        if (isDrifting && Math.random() < 0.35) {
+          spawnSmoke(c.rig.root.position.x, c.rig.root.position.z);
+        }
+      }
+
+      for (const p of npcPedestrians) {
+        let px = p.rig.root.position.x;
+        let pz = p.rig.root.position.z;
+
+        if (p.axis === 'z') {
+          pz += p.dir * p.speed * dt;
+          if (pz >= p.maxZ) { pz = p.maxZ; p.dir = -1; }
+          if (pz <= p.minZ) { pz = p.minZ; p.dir = 1; }
+          p.heading = p.dir > 0 ? 0 : Math.PI;
+        } else {
+          px += p.dir * p.speed * dt;
+          if (px >= p.maxX) { px = p.maxX; p.dir = -1; }
+          if (px <= p.minX) { px = p.minX; p.dir = 1; }
+          p.heading = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+
+        p.rig.root.position.set(px, 0, pz);
+        p.rig.root.rotation.y = p.heading;
+        animateCharacter(p.rig, p.speed, dt);
+      }
+    }
+
+    initNpcs();
+    document.getElementById('toggleNpcsBtn').addEventListener('click', () => {
+      npcsEnabled = !npcsEnabled;
+      setNpcsVisible(npcsEnabled);
+      showToast(npcsEnabled ? 'تم تفعيل شخصيات ومواتر NPC' : 'تم إخفاء شخصيات ومواتر NPC');
+    });
+
+    // --- WebSocket Real Multiplayer ---
+    let ws = null;
+    let manualDisconnect = false;
+    let reconnectTimer = null;
+    let reconnectAttempts = 0;
+    let lastSendTime = 0;
+    const serverPlayers = new Map();
+
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const roomBadge = document.getElementById('roomBadge');
+    const playerCountEl = document.getElementById('playerCount');
+    const lbListEl = document.getElementById('lbList');
+
+    function setConnectionUI(state, detail = '') {
+      statusDot.className = 'dot ' + (state === 'connected' ? 'connected' : state === 'connecting' ? 'connecting' : '');
+      if (state === 'connected') {
+        statusText.textContent = 'متصل — ' + (detail || DEFAULT_WS_URL);
+      } else if (state === 'connecting') {
+        statusText.textContent = detail || 'جاري الاتصال بالسيرفر (قد يستغرق استيقاظ Render ثوانٍ)...';
+      } else {
+        statusText.textContent = detail || 'غير متصل — wss://boild-1.onrender.com';
+      }
+      roomBadge.textContent = state === 'connected' ? `[غرفة: ${localState.room}]` : '';
+      updateLeaderboardAndCount();
+    }
+
+    function updateLeaderboardAndCount() {
+      const list = [{
+        id: localState.id,
+        name: localState.name + ' (أنت)',
+        driftScore: Math.floor(localState.driftScore)
+      }];
+      for (const p of serverPlayers.values()) {
+        if (p.id !== localState.id) {
+          list.push({
+            id: p.id,
+            name: p.name || 'لاعب',
+            driftScore: Math.floor(p.driftScore || 0)
+          });
+        }
+      }
+      list.sort((a, b) => b.driftScore - a.driftScore);
+      playerCountEl.textContent = String(list.length);
+      lbListEl.innerHTML = list.slice(0, 6).map((item, idx) =>
+        `<div class="lb-item"><span>#${idx + 1} ${escapeHtml(item.name)}</span><strong>${item.driftScore}</strong></div>`
+      ).join('');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function connectWebSocket(customUrl = null) {
+      clearTimeout(reconnectTimer);
+      manualDisconnect = false;
+
+      const url = (customUrl || document.getElementById('wsUrlInput').value || DEFAULT_WS_URL).trim();
+      localState.name = (document.getElementById('driverNameInput').value || 'سائق_هجولة').trim().slice(0, 18);
+      localState.room = ((document.getElementById('roomCodeInput').value || 'PUBLIC').trim().toUpperCase()).slice(0, 16);
+
+      if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+        try { ws.close(); } catch (_) {}
+      }
+
+      setConnectionUI('connecting', 'جاري الاتصال بـ ' + url + ' ...');
+
+      try {
+        ws = new WebSocket(url);
+      } catch (err) {
+        setConnectionUI('error', 'تعذر إنشاء اتصال WebSocket: ' + err.message);
+        scheduleReconnect(url);
+        return;
+      }
+
+      ws.addEventListener('open', () => {
+        reconnectAttempts = 0;
+        setConnectionUI('connected', url);
+        showToast('تم الاتصال بغرفة ' + localState.room);
+        ws.send(JSON.stringify({
+          type: 'join',
+          room: localState.room,
+          player: buildPayload()
+        }));
+      });
+
+      ws.addEventListener('message', (ev) => {
+        let msg;
+        try {
+          msg = JSON.parse(ev.data);
+        } catch (_) {
+          return;
+        }
+        handleServerMessage(msg);
+      });
+
+      ws.addEventListener('close', () => {
+        serverPlayers.clear();
+        clearAllRemotePlayers();
+        updateLeaderboardAndCount();
+        if (!manualDisconnect) {
+          setConnectionUI('connecting', 'انقطع الاتصال — إعادة المحاولة تلقائياً...');
+          scheduleReconnect(url);
+        } else {
+          setConnectionUI('disconnected', 'تم قطع الاتصال يدوياً');
+        }
+      });
+
+      ws.addEventListener('error', () => {
+        if (!manualDisconnect) {
+          setConnectionUI('connecting', 'تعذر الوصول الفوري للسيرفر — إعادة المحاولة...');
+        }
+      });
+    }
+
+    function scheduleReconnect(url) {
+      if (manualDisconnect) return;
+      reconnectAttempts += 1;
+      const delay = Math.min(8000, 1500 * Math.pow(1.4, Math.min(reconnectAttempts, 5)));
+      clearTimeout(reconnectTimer);
+      reconnectTimer = setTimeout(() => connectWebSocket(url), delay);
+    }
+
+    function disconnectWebSocket() {
+      manualDisconnect = true;
+      clearTimeout(reconnectTimer);
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+        ws = null;
+      }
+      serverPlayers.clear();
+      clearAllRemotePlayers();
+      setConnectionUI('disconnected', 'تم قطع الاتصال');
+      showToast('تم قطع الاتصال بالأونلاين');
+    }
+
+    function buildPayload() {
+      return {
+        id: localState.id,
+        name: localState.name,
+        room: localState.room,
+        carId: CARS[currentCarIndex].id,
+        x: Number(localState.x.toFixed(2)),
+        z: Number(localState.z.toFixed(2)),
+        heading: Number(localState.heading.toFixed(3)),
+        speed: Number(localState.speed.toFixed(2)),
+        drifting: Boolean(localState.drifting),
+        driftScore: Math.floor(localState.driftScore),
+        onFoot: Boolean(localState.onFoot),
+        footX: Number(localState.footX.toFixed(2)),
+        footZ: Number(localState.footZ.toFixed(2)),
+        footHeading: Number(localState.footHeading.toFixed(3)),
+        footSpeed: Number(localState.footSpeed.toFixed(2))
+      };
+    }
+
+    function sendPlayerState(force = false) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      const now = performance.now();
+      if (!force && now - lastSendTime < 55) return;
+      lastSendTime = now;
+      ws.send(JSON.stringify({
+        type: 'state',
+        room: localState.room,
+        player: buildPayload()
+      }));
+    }
+
+    function handleServerMessage(msg) {
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'room_state' && Array.isArray(msg.players)) {
+        serverPlayers.clear();
+        const activeIds = new Set();
+        for (const p of msg.players) {
+          if (!p || !p.id || p.id === localState.id) continue;
+          serverPlayers.set(p.id, p);
+          activeIds.add(p.id);
+          getOrCreateRemotePlayer(p);
+        }
+        for (const id of Array.from(remotePlayers.keys())) {
+          if (!activeIds.has(id)) removeRemotePlayer(id);
+        }
+        updateLeaderboardAndCount();
+      } else if (msg.type === 'player_joined' && msg.player && msg.player.id !== localState.id) {
+        serverPlayers.set(msg.player.id, msg.player);
+        getOrCreateRemotePlayer(msg.player);
+        updateLeaderboardAndCount();
+        showToast(`انضم ${msg.player.name || 'لاعب'} للغرفة`);
+      } else if (msg.type === 'player_state' && msg.player && msg.player.id !== localState.id) {
+        serverPlayers.set(msg.player.id, msg.player);
+        getOrCreateRemotePlayer(msg.player);
+        updateLeaderboardAndCount();
+      } else if (msg.type === 'player_left' && msg.id) {
+        const prev = serverPlayers.get(msg.id);
+        serverPlayers.delete(msg.id);
+        removeRemotePlayer(msg.id);
+        updateLeaderboardAndCount();
+        if (prev) showToast(`غادر ${prev.name || 'لاعب'} الغرفة`);
+      }
+    }
+
+    // Modal & UI bindings
+    const onlineModal = document.getElementById('onlineModal');
+    document.getElementById('openOnlineBtn').addEventListener('click', () => onlineModal.classList.add('open'));
+    document.getElementById('closeModalBtn').addEventListener('click', () => onlineModal.classList.remove('open'));
+    document.getElementById('toggleFootBtn').addEventListener('click', toggleOnFoot);
+    document.getElementById('switchMapBtn').addEventListener('click', switchMap);
+    document.getElementById('switchCarBtn').addEventListener('click', switchCar);
+
+    document.getElementById('createRoomBtn').addEventListener('click', () => {
+      const code = Math.random().toString(36).substring(2, 7).toUpperCase();
+      document.getElementById('roomCodeInput').value = code;
+      onlineModal.classList.remove('open');
+      connectWebSocket();
+    });
+
+    document.getElementById('connectBtn').addEventListener('click', () => {
+      onlineModal.classList.remove('open');
+      connectWebSocket();
+    });
+
+    document.getElementById('disconnectBtn').addEventListener('click', () => {
+      onlineModal.classList.remove('open');
+      disconnectWebSocket();
+    });
+
+    // Main loop
+    let prevTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - prevTime) / 1000);
+      prevTime = now;
+
+      const carSpec = CARS[currentCarIndex];
+
+      if (!localState.onFoot) {
+        const throttle = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+        const steerInput = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+        const handbrake = keys.has('Space');
+
+        const forwardX = Math.sin(localState.heading);
+        const forwardZ = Math.cos(localState.heading);
+        const rightX = Math.cos(localState.heading);
+        const rightZ = -Math.sin(localState.heading);
+
+        localState.vx += forwardX * throttle * carSpec.accel * dt;
+        localState.vz += forwardZ * throttle * carSpec.accel * dt;
+
+        const fwdSpeed = localState.vx * forwardX + localState.vz * forwardZ;
+        const latSpeed = localState.vx * rightX + localState.vz * rightZ;
+        const speed = Math.hypot(localState.vx, localState.vz);
+
+        if (speed > 0.35) {
+          const dirSign = fwdSpeed >= -0.2 ? 1 : -1;
+          const turnRate = handbrake ? 3.2 : 2.25;
+          localState.heading += steerInput * turnRate * dirSign * dt;
+        }
+
+        const lateralDamping = handbrake ? 0.965 : carSpec.driftGrip;
+        const newFwd = fwdSpeed * 0.99;
+        const newLat = latSpeed * lateralDamping;
+
+        const nFwdX = Math.sin(localState.heading);
+        const nFwdZ = Math.cos(localState.heading);
+        const nRightX = Math.cos(localState.heading);
+        const nRightZ = -Math.sin(localState.heading);
+
+        localState.vx = nFwdX * newFwd + nRightX * newLat;
+        localState.vz = nFwdZ * newFwd + nRightZ * newLat;
+
+        const totalSpeed = Math.hypot(localState.vx, localState.vz);
+        if (totalSpeed > carSpec.maxSpeed) {
+          const s = carSpec.maxSpeed / totalSpeed;
+          localState.vx *= s;
+          localState.vz *= s;
+        }
+
+        localState.x = Math.max(-220, Math.min(220, localState.x + localState.vx * dt));
+        localState.z = Math.max(-220, Math.min(220, localState.z + localState.vz * dt));
+        localState.speed = Math.hypot(localState.vx, localState.vz);
+
+        const isDrifting = Math.abs(newLat) > 3.2 && localState.speed > 7;
+        localState.drifting = isDrifting;
+        if (isDrifting) {
+          localState.driftScore += Math.abs(newLat) * dt * 8;
+          if (Math.random() < 0.7) {
+            spawnSmoke(localState.x - nFwdX * 1.6, localState.z - nFwdZ * 1.6);
+          }
+        }
+
+        localCar.root.position.set(localState.x, 0, localState.z);
+        localCar.root.rotation.y = localState.heading;
+        localCar.driver.root.visible = true;
+        for (const w of localCar.wheels) {
+          w.rotation.x += localState.speed * dt * 2.2;
+        }
+      } else {
+        localState.drifting = false;
+        localCar.driver.root.visible = false;
+        localCar.root.position.set(localState.x, 0, localState.z);
+        localCar.root.rotation.y = localState.heading;
+
+        const moveZ = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+        const moveX = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+        const mag = Math.hypot(moveX, moveZ);
+
+        if (mag > 0) {
+          const camFwdX = -Math.sin(camYaw);
+          const camFwdZ = -Math.cos(camYaw);
+          const camRightX = Math.cos(camYaw);
+          const camRightZ = -Math.sin(camYaw);
+
+          const dirX = (camFwdX * moveZ + camRightX * moveX) / mag;
+          const dirZ = (camFwdZ * moveZ + camRightZ * moveX) / mag;
+          const walkSpeed = 6.2;
+
+          localState.footX = Math.max(-220, Math.min(220, localState.footX + dirX * walkSpeed * dt));
+          localState.footZ = Math.max(-220, Math.min(220, localState.footZ + dirZ * walkSpeed * dt));
+          localState.footHeading = Math.atan2(dirX, dirZ);
+          localState.footSpeed = walkSpeed;
+        } else {
+          localState.footSpeed = 0;
+        }
+
+        localFootChar.root.visible = true;
+        localFootChar.root.position.set(localState.footX, 0, localState.footZ);
+        localFootChar.root.rotation.y = localState.footHeading;
+        animateCharacter(localFootChar, localState.footSpeed, dt);
+      }
+
+      updateNpcs(dt);
+
+      // Update remote players
+      for (const entry of remotePlayers.values()) {
+        const t = entry.target;
+        entry.car.root.position.x += (t.x - entry.car.root.position.x) * Math.min(1, dt * 12);
+        entry.car.root.position.z += (t.z - entry.car.root.position.z) * Math.min(1, dt * 12);
+        entry.car.root.rotation.y = t.heading || 0;
+        entry.car.driver.root.visible = !t.onFoot;
+
+        if (t.drifting && Math.random() < 0.45) {
+          spawnSmoke(entry.car.root.position.x, entry.car.root.position.z);
+        }
+
+        if (t.onFoot) {
+          entry.footChar.root.visible = true;
+          entry.footChar.root.position.x += ((t.footX ?? t.x) - entry.footChar.root.position.x) * Math.min(1, dt * 14);
+          entry.footChar.root.position.z += ((t.footZ ?? t.z) - entry.footChar.root.position.z) * Math.min(1, dt * 14);
+          entry.footChar.root.rotation.y = t.footHeading || 0;
+          animateCharacter(entry.footChar, t.footSpeed || 0, dt);
+        } else {
+          entry.footChar.root.visible = false;
+        }
+      }
+
+      // Smoke particles
+      for (let i = smokes.length - 1; i >= 0; i--) {
+        const s = smokes[i];
+        s.life -= dt * 1.4;
+        if (s.life <= 0) {
+          smokeGroup.remove(s.mesh);
+          smokes.splice(i, 1);
+        } else {
+          s.mesh.position.y += dt * 1.2;
+          s.mesh.scale.addScalar(dt * 1.8);
+          s.mesh.material.opacity = s.life * 0.4;
+        }
+      }
+
+      // Camera follow
+      const targetX = localState.onFoot ? localState.footX : localState.x;
+      const targetZ = localState.onFoot ? localState.footZ : localState.z;
+      const dist = localState.onFoot ? 6.5 : 10.5;
+      const heightOffset = localState.onFoot ? 2.6 : 4.2;
+
+      const desiredCamX = targetX + Math.sin(camYaw) * Math.cos(camPitch) * dist;
+      const desiredCamY = Math.max(1.2, targetZ * 0 + Math.sin(camPitch) * dist + heightOffset);
+      const desiredCamZ = targetZ + Math.cos(camYaw) * Math.cos(camPitch) * dist;
+
+      camera.position.lerp(new THREE.Vector3(desiredCamX, desiredCamY, desiredCamZ), Math.min(1, dt * 9));
+      camera.lookAt(targetX, localState.onFoot ? 1.4 : 1.3, targetZ);
+
+      // HUD
+      document.getElementById('speedValue').textContent = String(Math.round(localState.speed * 3.2));
+      document.getElementById('driftScore').textContent = String(Math.floor(localState.driftScore));
+      updateLeaderboardAndCount();
+
+      sendPlayerState(false);
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    setConnectionUI('disconnected', 'جاهز للاتصال — wss://boild-1.onrender.com');
+    connectWebSocket(DEFAULT_WS_URL);
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
